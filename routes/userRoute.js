@@ -32,7 +32,11 @@ user_Routes.get('/auth/google',
 user_Routes.get('/auth/google/callback',
   passport.authenticate('google', { failureRedirect: '/register' }),
   (req, res) => {
-    req.session.userId = req.user._id.toString();
+    req.session.userId = req.user._id.toString(); req.session.user = {
+      _id: req.user._id,
+      name: req.user.name,
+      email: req.user.email
+    };
     res.redirect('/home');
   }
 );
