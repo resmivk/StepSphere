@@ -102,34 +102,184 @@ exports.loadCheckout = async (req, res) => {
 };
 
 // Create Razorpay order
+// exports.createRazorpayOrder = async (req, res) => {
+//   try {
+//     const { totalAmount } = req.body;
+//     const options = {
+//       amount: totalAmount * 100, // paise
+//       currency: 'INR',
+//       receipt: `order_${Date.now()}`
+//     };
+//     const razorpayOrder = await razorpay.orders.create(options);
+//     res.json({ success: true, order: razorpayOrder });
+//   } catch (error) {
+//     res.status(500).json({ success: false, message: error.message });
+//   }
+// };
 exports.createRazorpayOrder = async (req, res) => {
   try {
-    const { totalAmount } = req.body;
+    const totalAmount = Number(req.body.totalAmount);
+    if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+      return res.status(400).json({ success: false, message: 'Invalid order amount' });
+    }
+
     const options = {
-      amount: totalAmount * 100, // paise
+      amount: Math.round(totalAmount * 100), // paise (must be an integer)
       currency: 'INR',
       receipt: `order_${Date.now()}`
     };
+
     const razorpayOrder = await razorpay.orders.create(options);
     res.json({ success: true, order: razorpayOrder });
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    console.error('createRazorpayOrder error:', error);
+    res.status(500).json({
+      success: false,
+      message: error.error?.description || error.message || 'Failed to create Razorpay order'
+    });
   }
 };
 
 // Place order after payment
+// exports.placeOrder = async (req, res) => {
+//   try {
+//     if (!req.session.user) return res.status(401).json({ success: false });
+//     const customer = await User.findById(req.session.user._id);
+//     if (customer.isBlocked) {
+//       return res.status(403).json({ success: false, message: 'Your account is blocked. You cannot place orders.' });
+//     }
+
+//     const { address, paymentMethod, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
+
+//     // Verify Razorpay signature
+//     if (paymentMethod === 'razorpay') {
+//       const body = razorpayOrderId + '|' + razorpayPaymentId;
+//       const expectedSignature = crypto
+//         .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+//         .update(body)
+//         .digest('hex');
+
+//       if (expectedSignature !== razorpaySignature) {
+//         return res.status(400).json({ success: false, message: 'Payment verification failed' });
+//       }
+//     }
+
+//     // Get cart from user
+//     const user = await User.findById(req.session.user._id)
+//       .populate('cart.productId');
+
+//     const validCart = user.cart.filter(item => item.productId !== null);
+
+//     const items = validCart.map(item => ({
+//       product: item.productId._id,
+//       name: item.productId.name,
+//       image: item.productId.images?.[0] || '',
+//       price: item.productId.price,
+//       quantity: item.quantity,
+//       size: item.size || ''
+//     }));
+
+//     const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+//     const totalAmount = subtotal + 20; // platform fee
+
+//     // Handle Wallet payment
+//     if (paymentMethod === 'wallet') {
+//       const wallet = await Wallet.findOne({ userId: req.session.user._id });
+//       if (!wallet || wallet.balance < totalAmount) {
+//         return res.status(400).json({ success: false, message: 'Insufficient wallet balance for this order.' });
+//       }
+//       wallet.balance -= totalAmount;
+//       wallet.transactions.push({
+//         amount: totalAmount,
+//         type: 'debit',
+//         description: 'Payment for order checkout',
+//         date: new Date()
+//       });
+//       await wallet.save();
+//     }
+
+//     // Save order
+//     const order = new Order({
+//       user: req.session.user._id,
+//       items,
+//       address,
+//       totalAmount,
+//       paymentMethod,
+//       paymentStatus: (paymentMethod === 'razorpay' || paymentMethod === 'wallet') ? 'paid' : 'pending',
+//       razorpayOrderId: razorpayOrderId || '',
+//       razorpayPaymentId: razorpayPaymentId || ''
+//     });
+
+//     await order.save();
+
+//     for (const item of items) {
+//       await Product.findByIdAndUpdate(item.product, {
+//         $inc: { stock: -item.quantity }
+//       });
+//     }
+
+//     await User.findByIdAndUpdate(req.session.user._id, {
+//       $set: { cart: [] }
+//     });
+
+//     res.json({ success: true, orderId: order._id });
+//   } catch (error) {
+//     res.status(500).json({ success: false, message: error.message });
+//   }
+// // };
+
+exports.createRazorpayOrder = async (req, res) => {
+  try {
+    const totalAmount = Number(req.body.totalAmount);
+    if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+      return res.status(400).json({ success: false, message: 'Invalid order amount' });
+    }
+
+    const options = {
+      amount: Math.round(totalAmount * 100), // paise (must be an integer)
+      currency: 'INR',
+      receipt: `order_${Date.now()}`
+    };
+
+    const razorpayOrder = await razorpay.orders.create(options);
+    res.json({ success: true, order: razorpayOrder });
+  } catch (error) {
+    console.error('createRazorpayOrder error:', error);
+    res.status(500).json({
+      success: false,
+      message: error.error?.description || error.message || 'Failed to create Razorpay order'
+    });
+  }
+};
+
+///placeoder
 exports.placeOrder = async (req, res) => {
   try {
-    if (!req.session.user) return res.status(401).json({ success: false });
-    const customer = await User.findById(req.session.user._id);
+    const userId = req.session?.user?._id || req.session?.userId;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: 'Please login to place an order.' });
+    }
+
+    const customer = await User.findById(userId);
+    if (!customer) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
     if (customer.isBlocked) {
       return res.status(403).json({ success: false, message: 'Your account is blocked. You cannot place orders.' });
     }
 
     const { address, paymentMethod, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
 
+    if (!['cod', 'razorpay', 'wallet'].includes(paymentMethod)) {
+      return res.status(400).json({ success: false, message: 'Invalid payment method.' });
+    }
+
     // Verify Razorpay signature
     if (paymentMethod === 'razorpay') {
+      if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
+        return res.status(400).json({ success: false, message: 'Missing payment details.' });
+      }
+
       const body = razorpayOrderId + '|' + razorpayPaymentId;
       const expectedSignature = crypto
         .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
@@ -137,15 +287,17 @@ exports.placeOrder = async (req, res) => {
         .digest('hex');
 
       if (expectedSignature !== razorpaySignature) {
-        return res.status(400).json({ success: false, message: 'Payment verification failed' });
+        return res.status(400).json({ success: false, message: 'Payment verification failed.' });
       }
     }
 
     // Get cart from user
-    const user = await User.findById(req.session.user._id)
-      .populate('cart.productId');
-
+    const user = await User.findById(userId).populate('cart.productId');
     const validCart = user.cart.filter(item => item.productId !== null);
+
+    if (validCart.length === 0) {
+      return res.status(400).json({ success: false, message: 'Your cart is empty.' });
+    }
 
     const items = validCart.map(item => ({
       product: item.productId._id,
@@ -159,25 +311,18 @@ exports.placeOrder = async (req, res) => {
     const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
     const totalAmount = subtotal + 20; // platform fee
 
-    // Handle Wallet payment
+    // Check wallet balance before saving order
+    let wallet = null;
     if (paymentMethod === 'wallet') {
-      const wallet = await Wallet.findOne({ userId: req.session.user._id });
+      wallet = await Wallet.findOne({ userId });
       if (!wallet || wallet.balance < totalAmount) {
         return res.status(400).json({ success: false, message: 'Insufficient wallet balance for this order.' });
       }
-      wallet.balance -= totalAmount;
-      wallet.transactions.push({
-        amount: totalAmount,
-        type: 'debit',
-        description: 'Payment for order checkout',
-        date: new Date()
-      });
-      await wallet.save();
     }
 
     // Save order
     const order = new Order({
-      user: req.session.user._id,
+      user: userId,
       items,
       address,
       totalAmount,
@@ -189,22 +334,142 @@ exports.placeOrder = async (req, res) => {
 
     await order.save();
 
+    // Debit wallet only after order is saved
+    if (wallet) {
+      wallet.balance -= totalAmount;
+      wallet.transactions.push({
+        amount: totalAmount,
+        type: 'debit',
+        description: `Payment for order #${order._id}`,
+        date: new Date()
+      });
+      await wallet.save();
+    }
+
     for (const item of items) {
       await Product.findByIdAndUpdate(item.product, {
         $inc: { stock: -item.quantity }
       });
     }
 
-    await User.findByIdAndUpdate(req.session.user._id, {
+    await User.findByIdAndUpdate(userId, {
       $set: { cart: [] }
     });
 
     res.json({ success: true, orderId: order._id });
   } catch (error) {
+    console.error('placeOrder error:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+};exports.placeOrder = async (req, res) => {
+  try {
+    const userId = req.session?.user?._id || req.session?.userId;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: 'Please login to place an order.' });
+    }
+
+    const customer = await User.findById(userId);
+    if (!customer) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
+    if (customer.isBlocked) {
+      return res.status(403).json({ success: false, message: 'Your account is blocked. You cannot place orders.' });
+    }
+
+    const { address, paymentMethod, razorpayOrderId, razorpayPaymentId, razorpaySignature } = req.body;
+
+    if (!['cod', 'razorpay', 'wallet'].includes(paymentMethod)) {
+      return res.status(400).json({ success: false, message: 'Invalid payment method.' });
+    }
+
+    // Verify Razorpay signature
+    if (paymentMethod === 'razorpay') {
+      if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
+        return res.status(400).json({ success: false, message: 'Missing payment details.' });
+      }
+
+      const body = razorpayOrderId + '|' + razorpayPaymentId;
+      const expectedSignature = crypto
+        .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+        .update(body)
+        .digest('hex');
+
+      if (expectedSignature !== razorpaySignature) {
+        return res.status(400).json({ success: false, message: 'Payment verification failed.' });
+      }
+    }
+
+    // Get cart from user
+    const user = await User.findById(userId).populate('cart.productId');
+    const validCart = user.cart.filter(item => item.productId !== null);
+
+    if (validCart.length === 0) {
+      return res.status(400).json({ success: false, message: 'Your cart is empty.' });
+    }
+
+    const items = validCart.map(item => ({
+      product: item.productId._id,
+      name: item.productId.name,
+      image: item.productId.images?.[0] || '',
+      price: item.productId.price,
+      quantity: item.quantity,
+      size: item.size || ''
+    }));
+
+    const subtotal = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+    const totalAmount = subtotal + 20; // platform fee
+
+    // Check wallet balance before saving order
+    let wallet = null;
+    if (paymentMethod === 'wallet') {
+      wallet = await Wallet.findOne({ userId });
+      if (!wallet || wallet.balance < totalAmount) {
+        return res.status(400).json({ success: false, message: 'Insufficient wallet balance for this order.' });
+      }
+    }
+
+    // Save order
+    const order = new Order({
+      user: userId,
+      items,
+      address,
+      totalAmount,
+      paymentMethod,
+      paymentStatus: (paymentMethod === 'razorpay' || paymentMethod === 'wallet') ? 'paid' : 'pending',
+      razorpayOrderId: razorpayOrderId || '',
+      razorpayPaymentId: razorpayPaymentId || ''
+    });
+
+    await order.save();
+
+    // Debit wallet only after order is saved
+    if (wallet) {
+      wallet.balance -= totalAmount;
+      wallet.transactions.push({
+        amount: totalAmount,
+        type: 'debit',
+        description: `Payment for order #${order._id}`,
+        date: new Date()
+      });
+      await wallet.save();
+    }
+
+    for (const item of items) {
+      await Product.findByIdAndUpdate(item.product, {
+        $inc: { stock: -item.quantity }
+      });
+    }
+
+    await User.findByIdAndUpdate(userId, {
+      $set: { cart: [] }
+    });
+
+    res.json({ success: true, orderId: order._id });
+  } catch (error) {
+    console.error('placeOrder error:', error);
     res.status(500).json({ success: false, message: error.message });
   }
 };
-
 // Order success page
 exports.orderSuccess = async (req, res) => {
   try {
